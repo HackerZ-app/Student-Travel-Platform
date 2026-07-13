@@ -1,0 +1,214 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  NON_BINARY
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum JourneyStatus {
+  OPEN
+  FULL
+  COMPLETED
+  CANCELLED
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  gender        Gender?
+  
+  // Custom fields
+  bio           String?
+  university    String?
+  isVerified    Boolean   @default(false) // Identity verification
+  
+  // Journey & Request relationships
+  createdJourneys Journey[] @relation("JourneyCreator")
+  requests        Request[] @relation("Requester")
+  journeyMessages JourneyMessage[]
+  
+  // Legacy & NextAuth relations
+  accounts      Account[]
+  sessions      Session[]
+  trips         Trip[]
+  memberships   GroupMember[]
+  messages      Message[]
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Journey {
+  id              String        @id @default(cuid())
+  creatorId       String
+  creator         User          @relation("JourneyCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  
+  origin          String
+  transitPoint    String
+  destination     String
+  trainNumber     String?
+  departureWindow DateTime
+  availableSeats  Int
+  status          JourneyStatus @default(OPEN)
+  
+  requests        Request[]     @relation("JourneyRequests")
+  messages        JourneyMessage[]
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([transitPoint, departureWindow])
+  @@index([trainNumber])
+}
+
+model Request {
+  id          String        @id @default(cuid())
+  journeyId   String
+  journey     Journey       @relation("JourneyRequests", fields: [journeyId], references: [id], onDelete: Cascade)
+  
+  requesterId String
+  requester   User          @relation("Requester", fields: [requesterId], references: [id], onDelete: Cascade)
+  
+  status      RequestStatus @default(PENDING)
+  message     String?
+  
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([journeyId, requesterId])
+}
+
+model JourneyMessage {
+  id        String   @id @default(cuid())
+  content   String
+  journeyId String
+  journey   Journey  @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([journeyId])
+}
+
+model Trip {
+  id            String   @id @default(cuid())
+  origin        String
+  destination   String
+  date          DateTime
+  time          String?
+  mode          String   // "Train", "Bus", "Flight", "Cab"
+  transportMode String?  // Modern transport mode matching form
+  description   String?
+  notes         String?  // Modern notes matching form
+  
+  userId        String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  groupId     String?  @unique // Optional link to a group
+  group       Group?   
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Group {
+  id        String   @id @default(cuid())
+  name      String?
+  
+  tripId    String   @unique
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  
+  members   GroupMember[]
+  messages  Message[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model GroupMember {
+  id        String   @id @default(cuid())
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String   @default("MEMBER") // ADMIN, MEMBER
+  
+  joinedAt  DateTime @default(now())
+
+  @@unique([groupId, userId])
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  content   String
+  
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+}
+
+// NextAuth Models 
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+ 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+ 
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+ 
+  @@id([provider, providerAccountId])
+}
+ 
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+ 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+ 
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+ 
+  @@id([identifier, token])
+}
